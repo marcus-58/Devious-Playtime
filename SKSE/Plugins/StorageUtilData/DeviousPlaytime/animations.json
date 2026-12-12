@@ -1,0 +1,53 @@
+{
+  "string": {
+    "anim.global_suppress": "Creature,Bestiality,Aggressive,Rape,Forced,Rough,Gore,Ryona",
+    "anim.ff_suppress_male": "Penis,Vaginal,Anal,Blowjob,Handjob,Footjob,Boobjob",
+
+    "anim.fondle_breast.ff_req": "Fondling,Lesbian",
+    "anim.fondle_breast.ff_opt": "Foreplay",
+    "anim.fondle_breast.fm_req": "Fondling",
+    "anim.fondle_breast.fm_opt": "Foreplay",
+
+    "anim.grope_genital.ff_req": "Fingering,Lesbian",
+    "anim.grope_genital.ff_opt": "Foreplay",
+    "anim.grope_genital.fm_req": "Fingering",
+    "anim.grope_genital.fm_opt": "Foreplay",
+
+    "anim.finger_vaginal.ff_req": "Fingering,Lesbian",
+    "anim.finger_vaginal.ff_opt": "Foreplay",
+    "anim.finger_vaginal.fm_req": "Fingering",
+    "anim.finger_vaginal.fm_opt": "Foreplay",
+
+    "anim.spank.ff_req": "Spanking,Lesbian",
+    "anim.spank.ff_opt": "Foreplay",
+    "anim.spank.fm_req": "Spanking",
+    "anim.spank.fm_opt": "Foreplay",
+
+    "anim.kiss_whisper.ff_req": "Kissing,Lesbian",
+    "anim.kiss_whisper.ff_opt": "Foreplay",
+    "anim.kiss_whisper.fm_req": "Kissing",
+    "anim.kiss_whisper.fm_opt": "Foreplay",
+
+    "anim.serve_oral.ff_req": "Cunnilingus,Lesbian",
+    "anim.serve_oral.ff_opt": "Oral",
+    "anim.serve_oral.fm_req": "Blowjob",
+    "anim.serve_oral.fm_opt": "Oral",
+
+    "anim.serve_hand.ff_req": "Fingering,Lesbian",
+    "anim.serve_hand.ff_opt": "Foreplay",
+    "anim.serve_hand.fm_req": "Handjob",
+    "anim.serve_hand.fm_opt": "Foreplay",
+
+    "anim.reward.ff_req": "Lesbian",
+    "anim.reward.ff_opt": "Cunnilingus",
+    "anim.reward.fm_req": "Vaginal,MF",
+    "anim.reward.fm_opt": "Straight"
+  },
+  "int": {
+    "anim.fondle_breast.stages": 1,
+    "anim.grope_genital.stages": 1,
+    "anim.finger_vaginal.stages": 2,
+    "anim.spank.stages": 1,
+    "anim.kiss_whisper.stages": 1
+  }
+}

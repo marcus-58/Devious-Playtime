@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "exclude_male_cages": true,
+  "exclude_mods": [
+    "DeviousFollowers.esp",
+    "TheTrappingsOfFate.esp",
+    "DeviouslyAccessible.esp",
+    "Devious Curses.esp",
+    "Devious Curses UD.esp",
+    "SubmissiveLola.esp"
+  ],
+  "exclude_patterns": [
+    "FrayEQ",
+    "DCurses_",
+    "UD_Abadon",
+    "UD_ArmorSet"
+  ]
+}

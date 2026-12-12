@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "none",
+      "label": "None (All Scanned)",
+      "auto_theme": false,
+      "fallback_to_any": true
+    },
+    {
+      "id": "ebonite_black",
+      "label": "Black Ebonite / Latex",
+      "auto_theme": true,
+      "match_expr": "(ebonite | latex | rubber) & black",
+      "fallback_to_any": true
+    },
+    {
+      "id": "ebonite_red",
+      "label": "Red Ebonite / Latex",
+      "auto_theme": true,
+      "match_expr": "(ebonite | latex | rubber) & red",
+      "fallback_to_any": true
+    },
+    {
+      "id": "ebonite_white",
+      "label": "White Ebonite / Latex",
+      "auto_theme": true,
+      "match_expr": "(ebonite | latex | rubber) & white",
+      "fallback_to_any": true
+    },
+    {
+      "id": "leather_black",
+      "label": "Black Leather",
+      "auto_theme": true,
+      "match_expr": "leather & black",
+      "fallback_to_any": true
+    },
+    {
+      "id": "leather_red",
+      "label": "Red Leather",
+      "auto_theme": true,
+      "match_expr": "leather & red",
+      "fallback_to_any": true
+    },
+    {
+      "id": "leather_white",
+      "label": "White Leather",
+      "auto_theme": true,
+      "match_expr": "leather & white",
+      "fallback_to_any": true
+    },
+    {
+      "id": "metal_iron",
+      "label": "Metal & Iron",
+      "auto_theme": true,
+      "match_expr": "metal | iron | steel | padded | chain | dwemer | dwarven",
+      "fallback_to_any": true
+    },
+    {
+      "id": "rope",
+      "label": "Rope",
+      "auto_theme": true,
+      "match_expr": "rope | hemp",
+      "fallback_to_any": true
+    }
+  ]
+}

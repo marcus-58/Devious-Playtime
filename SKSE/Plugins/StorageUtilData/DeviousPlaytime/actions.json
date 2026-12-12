@@ -1,0 +1,48 @@
+{
+  "int": {
+    "act.fondle_breast.zone": 2,
+    "act.tease_nipples.zone": 2,
+    "act.grope_genital.zone": 1,
+    "act.finger_vaginal.zone": 0,
+    "act.spank.zone": 3,
+    "act.kiss_whisper.zone": 4,
+    "act.verbal_tease.zone": -1
+  },
+  "float": {
+    "act.fondle_breast.sens": 0.035,
+    "act.fondle_breast.delta": 6.0,
+
+    "act.tease_nipples.sens": 0.050,
+    "act.tease_nipples.delta": 9.0,
+
+    "act.grope_genital.sens": 0.040,
+    "act.grope_genital.delta": 11.0,
+
+    "act.finger_vaginal.sens": 0.050,
+    "act.finger_vaginal.delta": 15.0,
+
+    "act.spank.sens": 0.025,
+    "act.spank.delta": 5.0,
+
+    "act.kiss_whisper.sens": 0.030,
+    "act.kiss_whisper.blindfold_sens": 0.020,
+    "act.kiss_whisper.delta": 4.0,
+
+    "act.verbal_tease.delta": 2.5,
+    "act.verbal_tease.resist_delta": 5.0,
+
+    "mult.chastity_blocked": 0.35,
+    "mult.gag_tease": 0.80,
+    "mult.blindfold_surprise": 1.15,
+    "mult.vulnerable_exposed": 1.20,
+    "mult.flushed_zone": 1.25,
+    "mult.public_tremor": 1.15,
+    "mult.nipple_gear": 1.30,
+    "mult.genital_gear": 1.25,
+
+    "status.flushed_duration": 90.0,
+    "status.flushed_window": 60.0,
+    "status.breathless_duration": 50.0,
+    "slice.max_meter_cap": 92.0
+  }
+}

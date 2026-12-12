@@ -1,0 +1,14 @@
+/build/
+/external/
+/Scripts/*.pex
+/SKSE/Plugins/*.dll
+*.esp
+*.seq
+*.bsa
+*.pdb
+*.exp
+*.lib
+*.obj
+*.log
+__pycache__/
+*.pyc

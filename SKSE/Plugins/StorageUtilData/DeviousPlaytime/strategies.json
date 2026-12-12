@@ -1,0 +1,58 @@
+{
+  "float": {
+    "tease_flirt.toys": 1.35,
+    "tease_flirt.light": 1.25,
+    "tease_flirt.sensory": 0.45,
+    "tease_flirt.chastity": 0.15,
+    "tease_flirt.heavy": 0.10,
+    "tease_flirt.undress_priority": 0.65,
+    "tease_flirt.tease_weight": 1.40,
+    "tease_flirt.dd_weight": 1.00,
+    "tease_flirt.minigame_weight": 0.90,
+    "tease_flirt.denial_bias": 0.25,
+
+    "bound_exposed.toys": 1.40,
+    "bound_exposed.light": 1.15,
+    "bound_exposed.sensory": 1.00,
+    "bound_exposed.chastity": 0.00,
+    "bound_exposed.heavy": 1.65,
+    "bound_exposed.undress_priority": 1.00,
+    "bound_exposed.tease_weight": 1.35,
+    "bound_exposed.dd_weight": 1.15,
+    "bound_exposed.minigame_weight": 0.95,
+    "bound_exposed.denial_bias": 0.45,
+
+    "chastity_discipline.toys": 1.15,
+    "chastity_discipline.light": 1.00,
+    "chastity_discipline.sensory": 1.15,
+    "chastity_discipline.chastity": 1.60,
+    "chastity_discipline.heavy": 0.80,
+    "chastity_discipline.undress_priority": 0.85,
+    "chastity_discipline.tease_weight": 0.85,
+    "chastity_discipline.dd_weight": 1.35,
+    "chastity_discipline.minigame_weight": 1.25,
+    "chastity_discipline.denial_bias": 0.75,
+
+    "phase.setup.toys": 1.10,
+    "phase.setup.light": 1.30,
+    "phase.setup.sensory": 0.70,
+    "phase.setup.chastity": 1.00,
+    "phase.setup.heavy": 0.90,
+
+    "phase.tease.toys": 1.25,
+    "phase.tease.light": 1.00,
+    "phase.tease.sensory": 0.85,
+    "phase.tease.chastity": 0.90,
+    "phase.tease.heavy": 0.80,
+
+    "phase.escalate.toys": 1.30,
+    "phase.escalate.light": 0.80,
+    "phase.escalate.sensory": 1.25,
+    "phase.escalate.chastity": 1.20,
+    "phase.escalate.heavy": 1.35,
+
+    "mood.pleased.harsh": 0.75,
+    "mood.neutral.harsh": 1.00,
+    "mood.pressuring.harsh": 1.35
+  }
+}
