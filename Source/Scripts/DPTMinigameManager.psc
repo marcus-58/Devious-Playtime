@@ -118,12 +118,20 @@ Bool Function IsPunishmentRunning()
 	Return _activePunish >= 0 || _startingPunish
 EndFunction
 
-Function ReserveMinigameStart()
+Int Function ReserveMinigameStart()
+	If IsActive() || IsPunishmentRunning()
+		Return -1
+	EndIf
+	_runToken += 1
 	_startingGame = True
+	Return _runToken
 EndFunction
 
-Function ReleaseMinigameStart()
-	_startingGame = False
+Function ReleaseMinigameStart(Int aiReservation)
+	If _runToken == aiReservation && _startingGame
+		_startingGame = False
+		Ctrl().SyncGlobals()
+	EndIf
 EndFunction
 
 Function ReservePunishStart()
@@ -141,6 +149,9 @@ Function ResyncCoreLocksOnReload()
 EndFunction
 
 Function RefreshCurrentStimulation()
+	If CancelIfMeterUnavailable()
+		Return
+	EndIf
 	DPTController c = Ctrl()
 	DPTConfigLoader cfg = c.GetConfig()
 	If _activePunish == 0 && _punishRem > 0.0 && c.IsPunishmentDenial && !c.GetDeviceMgr().HasVibratingDevice()
@@ -210,8 +221,13 @@ Function RollbackWagerDevices(Armor[] akDevices)
 EndFunction
 
 ; --- Start Minigame: Starts DPTActiveTrialQuest objective (replaces noisy N/M notifications!) ---
-Function StartMinigameByIndex(Int aiIndex, Bool abSkipStartSpeech = False)
+Function StartMinigameByIndex(Int aiIndex, Bool abSkipStartSpeech = False, Int aiReservation = -1)
 	DPTController c = Ctrl()
+	If aiReservation >= 0 && (aiReservation != _runToken || !_startingGame)
+		Return
+	ElseIf aiReservation < 0 && _startingGame
+		Return
+	EndIf
 	If _activeGame >= 0 || _activePunish >= 0 || _startingPunish || c.ContractDomRef == None
 		_startingGame = False
 		c.SyncGlobals()
@@ -222,6 +238,13 @@ Function StartMinigameByIndex(Int aiIndex, Bool abSkipStartSpeech = False)
 		_startingGame = False
 		c.SyncGlobals()
 		Debug.Notification("Finish your orgasm permission first.")
+		Return
+	EndIf
+
+	; Each trial counts BSS_Orgasm or requires active resistance. Gate before gear changes.
+	If !c.TrialMeterAvailable(True)
+		_startingGame = False
+		c.SyncGlobals()
 		Return
 	EndIf
 
@@ -283,6 +306,18 @@ Function StartMinigameByIndex(Int aiIndex, Bool abSkipStartSpeech = False)
 		EndIf
 	EndIf
 
+	; The player may have changed the MCM setting while DD equipped a device.
+	Bool available = c.TrialMeterAvailable(True)
+	If myToken != _runToken || myEpoch != c.SessionEpoch
+		Return
+	EndIf
+	If !available
+		If aiIndex == 0
+			c.GetDeviceMgr().RestoreEscapeWagerSwaps()
+		EndIf
+		ReleaseMinigameStart(myToken)
+		Return
+	EndIf
 	_activeGame = aiIndex
 	_startingGame = False
 	_mgOrgasms = 0
@@ -382,12 +417,19 @@ Function EnsureVibratingToy(Int aiExpectedEpoch = -1)
 	DPTController c = Ctrl()
 	zadLibs libs = c.Libs
 	DPTDeviceManager dm = c.GetDeviceMgr()
-	If libs == None || dm.HasVibratingDevice()
+	If libs == None
 		Return
 	EndIf
 	Int myEpoch = aiExpectedEpoch
 	If myEpoch < 0
 		myEpoch = c.SessionEpoch
+	EndIf
+	If c.Strategy == 0
+		dm.EquipTeaseToy(myEpoch)
+		Return
+	EndIf
+	If dm.HasVibratingDevice()
+		Return
 	EndIf
 	Keyword[] slots = new Keyword[4]
 	slots[0] = libs.zad_DeviousPlugVaginal
@@ -478,7 +520,7 @@ EndFunction
 
 ; --- Public Show NPC Flirt Handler: rejects followers/teammates (#14) & holds final vibration before win! ---
 Function OnPublicShowNpcFlirt(Actor akNpc)
-	If _activeGame != 4 || _publicFinishing || akNpc == None
+	If _activeGame != 4 || _publicFinishing || akNpc == None || CancelIfMeterUnavailable()
 		Return
 	EndIf
 	DPTController c = Ctrl()
@@ -552,6 +594,36 @@ Function OnPublicShowNpcFlirt(Actor akNpc)
 	EndIf
 EndFunction
 
+; Invalidate the run before cross-script cleanup. Leave the session, punishments
+; and reward channels alone. Late callbacks fail the existing run-token guards.
+Bool Function CancelIfMeterUnavailable()
+	Int token = _runToken
+	If _activeGame < 0
+		Return False
+	EndIf
+	Bool available = Ctrl().TrialMeterAvailable()
+	If _activeGame < 0 || token != _runToken
+		Return True
+	EndIf
+	If available
+		Return False
+	EndIf
+	_runToken += 1
+	_activeGame = -1
+	CancelMeterTrial(token)
+	Return True
+EndFunction
+
+Function CancelMeterTrial(Int oldToken)
+	_startingGame = True
+	DPTController c = Ctrl()
+	c.GetDirector().DiscardTrialChecks(oldToken)
+	c.EndTrialObjective(0)
+	StopActiveMinigame(True)
+	ReleaseMinigameStart(oldToken + 1)
+	Debug.Notification("Challenge cancelled without penalty. Check Devious Mechanics 1.1.1 and its Orgasm System.")
+EndFunction
+
 Function StopActiveMinigame(Bool abSilent = False)
 	DPTController c = Ctrl()
 	Int prev = _activeGame
@@ -595,7 +667,16 @@ Bool Function SettleMinigame(Bool abWon, Int aiExpectedToken, Int aiExpectedEpoc
 	_publicFinishStage = 0
 	_publicFinishVibStarted = False
 
+	Int claimed = _runToken
 	DPTController c = Ctrl()
+	Bool available = c.TrialMeterAvailable()
+	If claimed != _runToken
+		Return False
+	EndIf
+	If !available
+		CancelMeterTrial(claimed - 1)
+		Return True
+	EndIf
 	DPTDirector director = c.GetDirector()
 	If aiExpectedTamperToken >= 0
 		director.RegisterMinigameTamper()
@@ -665,7 +746,11 @@ Function StartPunishment(Int aiType, Bool abFromRitual = False)
 		c.SyncGlobals()
 		Return
 	EndIf
-	c.HasOrgasmPermission = False
+	If c.HasOrgasmPermission
+		_startingPunish = False
+		c.SyncGlobals()
+		Return
+	EndIf
 
 	_startingPunish = True
 	_runToken += 1
@@ -870,7 +955,7 @@ Function TickPunishment(Float afElapsed)
 EndFunction
 
 Function TickMinigame(Float afElapsed)
-	If _activeGame < 0
+	If _activeGame < 0 || CancelIfMeterUnavailable()
 		Return
 	EndIf
 	DPTController c = Ctrl()
@@ -934,14 +1019,6 @@ Function TickMinigame(Float afElapsed)
 			maxMeter = minMeter
 		EndIf
 		Float meter = BSSNative.GetOrgasmMeter()
-		Float rEff = BSSNative.GetSetting("ResistBaseSpeed") * BSSNative.GetResistEfficiency()
-		If rEff < 1.5
-			rEff = 1.5
-		EndIf
-		Float gTarget = surfCfg.GetIniFloat("Minigames", "fEdgeSurfTargetResistRatio", 0.72) * rEff
-		Float arousal = c.GetPlayerArousal()
-		Float g1 = BSSNative.GetSetting("IncreaseBaseSpeed") * (0.6 + 0.004 * arousal) * BSSNative.GetVibratorMultiplier() * BSSNative.GetSensitivity()
-
 		If meter > maxMeter
 			BSSNative.ClearExternalStimulation("dpt_surf")
 			c.StopModVibrations()
@@ -954,30 +1031,48 @@ Function TickMinigame(Float afElapsed)
 			BSSNative.ClearExternalStimulation("dpt_surf")
 		Else
 			_surfHighWarned = False
+			Float rEff = BSSNative.GetResistReductionPerSecond()
+			If rEff < 1.5
+				rEff = 1.5
+			EndIf
+			Float gTarget = surfCfg.GetIniFloat("Minigames", "fEdgeSurfTargetResistRatio", 0.72) * rEff
+			Float bestRate = 0.0
+			Float bestDiff = 9999.0
 			Int bestK = 0
-			If g1 > 0.01
-				Float maxKFloat = (0.85 * rEff) / g1
-				Int k = 1
-				Float bestDiff = 9999.0
-				While k <= 5
-					If (k as Float) <= maxKFloat
-						Float diff = Math.Abs(gTarget - ((k as Float) * g1))
-						If diff < bestDiff
-							bestDiff = diff
-							bestK = k
-						EndIf
+			Int k = 1
+			While k <= 5
+				Float rate = BSSNative.GetVibrationGainPerSecond(k)
+				If rate > 0.01 && rate <= 0.85 * rEff
+					Float diff = Math.Abs(gTarget - rate)
+					If diff < bestDiff
+						bestK = k
+						bestRate = rate
+						bestDiff = diff
 					EndIf
-					k += 1
-				EndWhile
+				EndIf
+				k += 1
+			EndWhile
+			If myToken != _runToken || myEpoch != c.SessionEpoch || _activeGame != 2 || CancelIfMeterUnavailable()
+				Return
 			EndIf
 			If bestK > 0
 				If !c.IsModVibrationActiveOrPending() || _surfLastK != bestK
 					c.StopModVibrations()
-					c.RequestModVibration(bestK, 8, True, True, myEpoch)
-					_surfLastK = bestK
+					If c.RequestModVibration(bestK, 8, True, True, myEpoch)
+						_surfLastK = bestK
+					Else
+						_surfLastK = 0
+						bestRate = 0.0
+					EndIf
 				EndIf
+			ElseIf _surfLastK > 0
+				c.StopModVibrations()
+				_surfLastK = 0
 			EndIf
-			Float gap = gTarget - ((bestK as Float) * g1)
+			If myToken != _runToken || myEpoch != c.SessionEpoch || _activeGame != 2
+				Return
+			EndIf
+			Float gap = gTarget - bestRate
 			If gap < 0.0
 				gap = 0.0
 			EndIf

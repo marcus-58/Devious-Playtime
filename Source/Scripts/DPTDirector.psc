@@ -18,6 +18,13 @@ Int _pendingRitualKind = 0
 Int _pendingRitualSubtype = 0
 Int _pendingRitualReason = 0
 Int _ritualToken = 0
+; 0 idle, 1 preparing, 2 DD pulse, 3 timed fallback, 4 full scene, 5 settling
+Int _rewardPhase = 0
+Int _rewardSerial = 0
+Int _rewardEpoch = -1
+Bool _rewardSucceeded = False
+Bool _rewardRetried = False
+Float _rewardRemaining = 0.0
 
 ; Countdown cooldowns (fixes #09)
 Float _resistTauntRem = 0.0
@@ -60,7 +67,7 @@ Int Function GetPendingRitualReason()
 EndFunction
 
 Bool Function IsAnyRitualOrContinuePending()
-	If _promptingContinue || _ritualWaiting
+	If _rewardPhase != 0 || _promptingContinue || _ritualWaiting
 		Return True
 	EndIf
 	If _pendingRitualKind == 2 && (_pendingRitualReason == 1 || _pendingRitualReason == 2)
@@ -79,6 +86,7 @@ Function PreparePlayerMinigameBriefing(Int aiMgId)
 	If _pendingRitualKind > 0 && !(_pendingRitualKind == 2 && (_pendingRitualReason == 1 || _pendingRitualReason == 2))
 		Return
 	EndIf
+	_ritualToken += 1
 	_pendingRitualKind = 2
 	_pendingRitualSubtype = aiMgId
 	_pendingRitualReason = 1
@@ -88,6 +96,9 @@ EndFunction
 ; Called by Hotkey Wheel (Insert -> Challenge) -> opens the exact same native rule-briefing/repeat dialogue loop!
 Bool Function LaunchWheelMinigameBriefing(Int aiMgId)
 	DPTController c = Ctrl()
+	If !c.TrialMeterAvailable(True)
+		Return False
+	EndIf
 	If RejectMinigameForPendingTamper()
 		Return False
 	EndIf
@@ -138,6 +149,9 @@ Function ClearAllPendingRituals()
 EndFunction
 
 Function TickCooldowns(Float afDt)
+	If _rewardRemaining > 0.0
+		_rewardRemaining -= afDt
+	EndIf
 	If _resistTauntRem > 0.0
 		_resistTauntRem -= afDt
 		If _resistTauntRem < 0.0
@@ -176,6 +190,18 @@ Function DropTamperQueueEntries(Int aiCount)
 		_tamperQHead = (_tamperQHead + 1) % 8
 		_tamperQCount -= 1
 		aiCount -= 1
+	EndWhile
+EndFunction
+
+; A cancelled trial cannot turn its queued checks into post-trial offenses.
+Function DiscardTrialChecks(Int run)
+	Int i = 0
+	While i < _tamperQCount
+		Int entry = (_tamperQHead + i) % 8
+		If _tamperQRun[entry] == run
+			_tamperQDev[entry] = None
+		EndIf
+		i += 1
 	EndWhile
 EndFunction
 
@@ -347,7 +373,7 @@ Function TickTamper()
 		Return
 	EndIf
 
-	Bool waitMore = Utility.IsInMenuMode() || UI.IsMenuOpen("Dialogue Menu") || PlayerRef.IsInCombat() || c.ContractDomRef.IsInCombat() || BSSNative.IsBusyAction() || IsAnyRitualOrContinuePending()
+	Bool waitMore = c.HasOrgasmPermission || Utility.IsInMenuMode() || UI.IsMenuOpen("Dialogue Menu") || PlayerRef.IsInCombat() || c.ContractDomRef.IsInCombat() || BSSNative.IsBusyAction() || IsAnyRitualOrContinuePending()
 	If !waitMore && c.Libs != None
 		waitMore = c.Libs.IsAnimating(PlayerRef) || (c.Libs.zadNGOrgasmFaction != None && PlayerRef.IsInFaction(c.Libs.zadNGOrgasmFaction))
 	EndIf
@@ -467,13 +493,17 @@ Function RegisterCoreEvents()
 	RegisterForMenu("Dialogue Menu")
 EndFunction
 
-; Clears abandoned player-initiated minigame briefings (Dialogue/Wheel) immediately on Tab exit, even in Idle!
+; Only abandon an unanswered player briefing. The selected reply owns
+; _ritualWaiting until the menu closes. Never clear a newer briefing.
 Event OnMenuClose(String asMenuName)
-	If asMenuName == "Dialogue Menu"
-		If _pendingRitualKind == 2 && (_pendingRitualReason == 1 || _pendingRitualReason == 2)
-			ClearAllPendingRituals()
-			Ctrl().SyncGlobals()
-		EndIf
+	if asMenuName != "Dialogue Menu" || _pendingRitualKind != 2 || _pendingRitualReason == 0 || _ritualWaiting
+		Return
+	EndIf
+	Int token = _ritualToken
+	Utility.WaitMenuMode(0.25)
+	If !UI.IsMenuOpen("Dialogue Menu") && token == _ritualToken && !_ritualWaiting && _pendingRitualKind == 2 && (_pendingRitualReason == 1 || _pendingRitualReason == 2)
+		ClearAllPendingRituals()
+		Ctrl().SyncGlobals()
 	EndIf
 EndEvent
 
@@ -528,6 +558,7 @@ Function StartTravel()
 EndFunction
 
 Function StopDirector()
+	CancelReward()
 	_running = False
 	_phase = 0
 	_escalationMilestone = 0
@@ -662,11 +693,7 @@ Function TickDirector()
 	If !_running || c.SessionMode == 0 || c.ExternalBrainEnabled
 		Return
 	EndIf
-	; Clean up abandoned player-initiated briefing if player backed out with Tab
-	If _pendingRitualKind == 2 && (_pendingRitualReason == 1 || _pendingRitualReason == 2) && !UI.IsMenuOpen("Dialogue Menu")
-		ClearAllPendingRituals()
-		c.SyncGlobals()
-	EndIf
+	; OnMenuClose owns unanswered briefing cleanup, including in Idle.
 	If _tamperQCount > 0 || _handlingTamper
 		c.SetDirectorTimer(1.0)
 		Return
@@ -713,7 +740,7 @@ Function RunTravelBeat()
 	Int inflateCutoff = vibrateCutoff + cfg.GetIniInt("Director", "iTravelInflateChance", 20)
 	; The 1-100 roll bounds the cumulative cutoffs and preserves the original priority.
 	Int roll = Utility.RandomInt(1, 100)
-	If roll <= minigameCutoff && !c.HasOrgasmPermission
+	If roll <= minigameCutoff && !c.HasOrgasmPermission && c.TrialMeterAvailable()
 		If c.GetExecutor().IsInTownOrInn()
 			c.GetMinigameMgr().StartMinigameByIndex(4)
 		Else
@@ -781,7 +808,8 @@ Function RunDedicatedBeat()
 	; High-heat Phase 2: proactive minigame trigger if none has run yet this round!
 	Int minSteps = cfg.GetIniInt("Director", "iPhase2ProactiveMinSteps", 5)
 	Float minMeter = cfg.GetIniFloat("Director", "fPhase2ProactiveMinMeter", 65.0)
-	If !c.HasOrgasmPermission && _roundMinigames == 0 && (_teaseSteps >= minSteps || meter >= minMeter)
+	Bool canChallenge = !c.HasOrgasmPermission && c.TrialMeterAvailable()
+	If canChallenge && _roundMinigames == 0 && (_teaseSteps >= minSteps || meter >= minMeter)
 		If Utility.RandomInt(1, 100) <= cfg.GetIniInt("Director", "iPhase2ProactiveMinigameChance", 55)
 			StartContextualMinigame()
 			Return
@@ -791,7 +819,7 @@ Function RunDedicatedBeat()
 	Float wTease = cfg.GetStrategyFloat(c.GetStrategyKey() + ".tease_weight", 1.1)
 	Float wDD = cfg.GetStrategyFloat(c.GetStrategyKey() + ".dd_weight", 1.0)
 	Float wMG = 0.0
-	If _phase >= 2 && _teaseSteps >= 4 && !c.HasOrgasmPermission
+	If _phase >= 2 && _teaseSteps >= 4 && canChallenge
 		wMG = cfg.GetStrategyFloat(c.GetStrategyKey() + ".minigame_weight", 1.0)
 	EndIf
 	; Opening outfit already dressed the sub -> keep mid-session gear upgrades crisp and purposeful!
@@ -837,6 +865,10 @@ Function DomAutonomousRuleAdjust()
 		c.Strategy = 0
 	EndIf
 	c.SyncGlobals()
+EndFunction
+
+Int Function GetTeasePhase()
+	Return _phase
 EndFunction
 
 Function RunRandomDirectTease()
@@ -995,31 +1027,83 @@ Function StartContextualMinigame()
 EndFunction
 
 Function OnMinigameRitualChoice(Bool abAccepted)
-	DPTController c = Ctrl()
-	If _pendingRitualKind != 2
+	; Begin fragment: reserve before any cross-script call or latent wait.
+	If _pendingRitualKind != 2 || _ritualWaiting
 		Return
 	EndIf
+	_ritualWaiting = True
+	Int token = _ritualToken
 	Int mgId = _pendingRitualSubtype
 	Int reason = _pendingRitualReason
-	If abAccepted && reason == 0
-		; Seamless lock handoff BEFORE clearing pending ritual so TickDirector can NEVER re-enter during setup!
-		c.GetMinigameMgr().ReserveMinigameStart()
+	DPTController c = Ctrl()
+	Int epoch = c.SessionEpoch
+	Int tries = 0
+	While UI.IsMenuOpen("Dialogue Menu") && token == _ritualToken && tries < 300
+		Utility.WaitMenuMode(0.10)
+		tries += 1
+	EndWhile
+	Bool stillOpen = UI.IsMenuOpen("Dialogue Menu")
+	Bool valid = c.SessionEpoch == epoch && c.ContractDomRef != None
+	If token != _ritualToken || !_ritualWaiting || _pendingRitualKind != 2
+		Return
 	EndIf
-	ClearAllPendingRituals()
-	c.SyncGlobals()
-	If abAccepted
-		If reason == 1 || reason == 2
-			; Player-initiated via dialogue or wheel briefing -> apply active cooldown check via StartProposedMinigame!
-			c.GetMenuMgr().StartProposedMinigame(mgId, True)
-		Else
-			c.GetMinigameMgr().StartMinigameByIndex(mgId, True)
+	If stillOpen || !valid
+		ClearAllPendingRituals()
+		c.SyncGlobals()
+		If stillOpen && valid
+			Debug.Notification("Devious Playtime: Trial cancelled. Close dialogue and try again.")
 		EndIf
-	Else
-		; Sub asked to keep teasing instead -> pause minigame proposals briefly when in active session
+		Return
+	EndIf
+
+	If !abAccepted
+		ClearAllPendingRituals()
+		c.SyncGlobals()
 		If c.SessionMode != 0 && _running
 			_teaseSteps = 2
 			ScheduleNextBeat()
 		EndIf
+		Return
+	EndIf
+
+	; Keep the reservation through player cooldown checks. These must run
+	; before ReserveMinigameStart() makes the manager report IsActive().
+	Bool playerChoice = reason == 1 || reason == 2
+	Bool allowed = True
+	If playerChoice
+		allowed = c.GetMenuMgr().CanStartProposedMinigame(True, True)
+	EndIf
+	If c.SessionEpoch != epoch || token != _ritualToken
+		Return
+	EndIf
+	If !allowed
+		ClearAllPendingRituals()
+		c.SyncGlobals()
+		Return
+	EndIf
+	DPTMinigameManager games = c.GetMinigameMgr()
+	If token != _ritualToken
+		Return
+	EndIf
+	Int reservation = games.ReserveMinigameStart()
+	If token != _ritualToken
+		games.ReleaseMinigameStart(reservation)
+		Return
+	EndIf
+	ClearAllPendingRituals()
+	Int committed = _ritualToken
+	c.SyncGlobals()
+	If epoch != c.SessionEpoch || committed != _ritualToken
+		games.ReleaseMinigameStart(reservation)
+		Return
+	EndIf
+	If reservation < 0
+		Debug.Notification("Devious Playtime: Another trial or punishment is active.")
+		Return
+	EndIf
+	games.StartMinigameByIndex(mgId, True, reservation)
+	If playerChoice && epoch == c.SessionEpoch && games.IsActive()
+		c.GetMenuMgr().RecordTrialCooldown()
 	EndIf
 EndFunction
 
@@ -1060,7 +1144,7 @@ EndFunction
 ; aiRewardReason: 0=DirectorGrant, 1=MinigameWin, 2=PlayerAskGrant
 Function GrantOrgasmPermission(Bool abRequestedByPlayer, Bool abSpeakGrant = True, Int aiRewardReason = 0)
 	DPTController c = Ctrl()
-	If c.GetMinigameMgr().IsActive() || c.IsPunishmentActive()
+	If c.HasOrgasmPermission || _rewardPhase != 0 || c.GetMinigameMgr().IsActive() || c.IsPunishmentActive()
 		Return
 	EndIf
 	Int reason = aiRewardReason
@@ -1074,55 +1158,190 @@ Function GrantOrgasmPermission(Bool abRequestedByPlayer, Bool abSpeakGrant = Tru
 			Return
 		EndIf
 	EndIf
-	; Remote / Travel Loop fallback
-	Int myEpoch = c.SessionEpoch
-	c.HasOrgasmPermission = True
-	BSSNative.SetDenialOverride(False)
-	If abSpeakGrant
-		c.GetAnimAdapter().DomSpeak("player_perm_grant", "", 2)
-	EndIf
-	If c.SessionEpoch == myEpoch && c.HasOrgasmPermission
-		c.RequestModVibration(5, 25, True, False, myEpoch)
-	EndIf
+	BeginReward(False, False, abSpeakGrant)
 EndFunction
 
-; aiChoice: 0=SexLab reward (fallback to toys), 1=Toys-only release, 2=Voluntary stay denied!
 Function OnRewardRitualChoice(Int aiChoice)
 	DPTController c = Ctrl()
 	If _pendingRitualKind != 3
 		Return
 	EndIf
-	Int myEpoch = c.SessionEpoch
 	ClearAllPendingRituals()
-	c.SyncGlobals()
-
 	If aiChoice == 2
-		c.HasOrgasmPermission = False
+		c.SyncGlobals()
 		c.AdjustMood(-1)
 		_releaseUrge = 0.0
 		ScheduleNextBeat()
 		Return
 	EndIf
+	BeginReward(aiChoice == 0, aiChoice == 1, False)
+EndFunction
 
+; A reward is one grant, not one event. Only the scheduler settles it.
+Function BeginReward(Bool abUseScene, Bool equipToy, Bool speak)
+	If _rewardPhase != 0
+		Return
+	EndIf
+	_rewardPhase = 1
+	_rewardSerial += 1
+	Int serial = _rewardSerial
+	DPTController c = Ctrl()
+	Int epoch = c.SessionEpoch
+	If serial != _rewardSerial || c.ContractDomRef == None
+		If serial == _rewardSerial
+			CancelReward()
+		EndIf
+		Return
+	EndIf
+	_rewardEpoch = epoch
+	_rewardSucceeded = False
+	_rewardRetried = False
 	c.HasOrgasmPermission = True
 	BSSNative.SetDenialOverride(False)
+	c.SyncGlobals()
+	If speak
+		c.GetAnimAdapter().DomSpeak("player_perm_grant", "", 2)
+	EndIf
+	If abUseScene && serial == _rewardSerial && epoch == c.SessionEpoch
+		If c.GetAnimAdapter().PlayRewardScene()
+			If serial == _rewardSerial
+				_rewardPhase = 4
+				c.NotifyStatusTimerActive()
+			EndIf
+			Return
+		EndIf
+	EndIf
+	If equipToy && serial == _rewardSerial && !c.GetDeviceMgr().HasVibratingDevice()
+		c.GetMinigameMgr().EnsureVibratingToy(epoch)
+	EndIf
+	If serial == _rewardSerial && epoch == c.SessionEpoch
+		StartRewardPulse(serial, 25)
+	EndIf
+EndFunction
 
-	If aiChoice == 0
-		If !c.GetAnimAdapter().PlayRewardScene()
-			If c.SessionEpoch == myEpoch && c.HasOrgasmPermission
-				c.RequestModVibration(5, 25, True, False, myEpoch)
-			EndIf
-		EndIf
+Function StartRewardPulse(Int serial, Int seconds)
+	DPTController c = Ctrl()
+	If serial != _rewardSerial || !c.HasOrgasmPermission || c.SessionEpoch != _rewardEpoch
+		Return
+	EndIf
+	_rewardPhase = 1
+	c.FlushElapsedTime()
+	If serial != _rewardSerial || c.SessionEpoch != _rewardEpoch
+		Return
+	EndIf
+	Bool requested = c.RequestModVibration(5, seconds, True, False, _rewardEpoch)
+	If serial != _rewardSerial || c.SessionEpoch != _rewardEpoch
+		Return
+	EndIf
+	If requested
+		_rewardPhase = 2
 	Else
-		; Toys-only release (no SexLab)
-		If !c.GetDeviceMgr().HasVibratingDevice()
-			c.GetMinigameMgr().EnsureVibratingToy(myEpoch)
+		; Independent of the short SexLab slice channel. Always time-bound.
+		_rewardRemaining = seconds as Float
+		_rewardPhase = 3
+		BSSNative.SetExternalStimulation("dpt_reward", 5.5)
+	EndIf
+	c.NotifyStatusTimerActive()
+EndFunction
+
+Function CancelReward()
+	_rewardSerial += 1
+	_rewardPhase = 0
+	_rewardSucceeded = False
+	_rewardRetried = False
+	_rewardRemaining = 0.0
+	Ctrl().HasOrgasmPermission = False
+	BSSNative.ClearExternalStimulation("dpt_reward")
+EndFunction
+
+Function RestoreReward()
+	DPTController c = Ctrl()
+	If !c.HasOrgasmPermission
+		CancelReward()
+		Return
+	EndIf
+	If _rewardPhase == 0 || _rewardPhase == 1
+		; A pre-update grant or interrupted preparation cannot replay a request.
+		_rewardSerial += 1
+		_rewardEpoch = c.SessionEpoch
+		_rewardRetried = True
+		BSSNative.ClearExternalStimulation("dpt_sl")
+		If c.GetAnimAdapter().RewardSceneActive()
+			_rewardPhase = 4
+		Else
+			_rewardPhase = 2
 		EndIf
-		If c.SessionEpoch == myEpoch && c.HasOrgasmPermission
-			If !c.RequestModVibration(5, 25, True, False, myEpoch)
-				BSSNative.SetExternalStimulation("dpt_sl", 5.5)
-			EndIf
+	ElseIf _rewardPhase == 3
+		BSSNative.SetExternalStimulation("dpt_reward", 5.5)
+	EndIf
+EndFunction
+
+Function TickReward()
+	DPTController c = Ctrl()
+	Int serial = _rewardSerial
+	If _rewardPhase == 0 || _rewardPhase == 1
+		Return
+	EndIf
+	If !c.HasOrgasmPermission || c.SessionEpoch != _rewardEpoch || c.ContractDomRef == None
+		CancelReward()
+		Return
+	EndIf
+	If _rewardPhase == 2
+		If c.RewardVibrationBusy()
+			Return
 		EndIf
+	ElseIf _rewardPhase == 3
+		If _rewardRemaining > 0.0
+			Return
+		EndIf
+		BSSNative.ClearExternalStimulation("dpt_reward")
+	ElseIf _rewardPhase == 4
+		If c.GetAnimAdapter().RewardSceneActive()
+			Return
+		EndIf
+		; A completed/cancelled scene never starts an unsolicited toy retry.
+		_rewardRetried = True
+	EndIf
+	If serial != _rewardSerial
+		Return
+	EndIf
+	If _rewardPhase != 5
+		; DD stop and BSS_Orgasm may arrive on different Papyrus stacks.
+		_rewardPhase = 5
+		_rewardRemaining = 1.0
+		Return
+	EndIf
+	If _rewardRemaining > 0.0
+		Return
+	EndIf
+	; A just-started DD effect may be visible before its queued start event.
+	If !_rewardRetried && c.RewardVibrationBusy()
+		_rewardPhase = 2
+		Return
+	EndIf
+	If c.Libs != None && c.Libs.zadNGOrgasmFaction != None && PlayerRef.IsInFaction(c.Libs.zadNGOrgasmFaction)
+		Return
+	EndIf
+	If serial != _rewardSerial || c.SessionEpoch != _rewardEpoch
+		Return
+	EndIf
+	If !_rewardSucceeded && !_rewardRetried
+		_rewardRetried = True
+		StartRewardPulse(serial, 10)
+		Return
+	EndIf
+	Bool completed = _rewardSucceeded
+	_rewardPhase = 0
+	c.HasOrgasmPermission = False
+	If completed
+		_roundOrgasms += 1
+		c.GetAnimAdapter().DomSpeak("react_orgasm_permitted", "")
+	EndIf
+	c.SyncGlobals()
+	If completed && serial == _rewardSerial && c.SessionEpoch == _rewardEpoch
+		TriggerContinueCheckInDialogue()
+	ElseIf serial == _rewardSerial && _running
+		ScheduleNextBeat()
 	EndIf
 EndFunction
 
@@ -1227,26 +1446,27 @@ EndFunction
 
 ; --- Devious Mechanics Core 4 SKSE ModEvent Handlers (fixes R10: Idle granted permission is ALWAYS consumed!) ---
 Event OnCoreOrgasm(String asEventName, String asStrArg, Float afNumArg, Form akSender)
-	DPTController c = Ctrl()
-	If c.SessionMode == 0 && !c.GetMinigameMgr().IsActive() && !c.IsPunishmentActive() && !c.HasOrgasmPermission
+	; Record before any cross-script calls. Never consume permission mid-reward.
+	If _rewardPhase != 0
+		_rewardSucceeded = True
+		If _rewardPhase == 5 && _rewardRemaining > 0.0
+			_rewardRemaining = 1.0
+		EndIf
+		Ctrl().GetExecutor().ResetEdgeStreak()
 		Return
 	EndIf
-
+	DPTController c = Ctrl()
+	If c.HasOrgasmPermission
+		Return
+	EndIf
+	If c.SessionMode == 0 && !c.GetMinigameMgr().IsActive() && !c.IsPunishmentActive()
+		Return
+	EndIf
 	If c.IsPunishmentOverload || c.GetMinigameMgr().IsActive()
 		c.GetMinigameMgr().OnPlayerOrgasm()
 		Return
 	EndIf
-
 	c.GetExecutor().ResetEdgeStreak()
-
-	If c.HasOrgasmPermission
-		c.HasOrgasmPermission = False
-		BSSNative.ClearExternalStimulation("dpt_sl")
-		c.GetAnimAdapter().DomSpeak("react_orgasm_permitted", "")
-		_roundOrgasms += 1
-		TriggerContinueCheckInDialogue()
-		Return
-	EndIf
 
 	c.AdjustMood(1)
 	If c.RuleManagementMode == 1

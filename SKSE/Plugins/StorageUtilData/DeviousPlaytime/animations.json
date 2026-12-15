@@ -3,6 +3,11 @@
     "anim.global_suppress": "Creature,Bestiality,Aggressive,Rape,Forced,Rough,Gore,Ryona",
     "anim.ff_suppress_male": "Penis,Vaginal,Anal,Blowjob,Handjob,Footjob,Boobjob",
 
+    "anim.verbal_tease.ff_mode": "light",
+    "anim.verbal_tease.fm_mode": "light",
+    "anim.tease_nipples.ff_mode": "light",
+    "anim.tease_nipples.fm_mode": "light",
+
     "anim.fondle_breast.ff_req": "Fondling,Lesbian",
     "anim.fondle_breast.ff_opt": "Foreplay",
     "anim.fondle_breast.fm_req": "Fondling",
@@ -10,11 +15,13 @@
 
     "anim.grope_genital.ff_req": "Fingering,Lesbian",
     "anim.grope_genital.ff_opt": "Foreplay",
+    "anim.grope_genital.ff_alt1": "Fingering,FF",
     "anim.grope_genital.fm_req": "Fingering",
     "anim.grope_genital.fm_opt": "Foreplay",
 
     "anim.finger_vaginal.ff_req": "Fingering,Lesbian",
     "anim.finger_vaginal.ff_opt": "Foreplay",
+    "anim.finger_vaginal.ff_alt1": "Fingering,FF",
     "anim.finger_vaginal.fm_req": "Fingering",
     "anim.finger_vaginal.fm_opt": "Foreplay",
 
@@ -25,6 +32,7 @@
 
     "anim.kiss_whisper.ff_req": "Kissing,Lesbian",
     "anim.kiss_whisper.ff_opt": "Foreplay",
+    "anim.kiss_whisper.ff_alt1": "Kissing,FF",
     "anim.kiss_whisper.fm_req": "Kissing",
     "anim.kiss_whisper.fm_opt": "Foreplay",
 

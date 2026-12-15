@@ -13,6 +13,7 @@ Bool _actTried = False
 Bool _actGood = False
 Bool _animTried = False
 Bool _animGood = False
+Bool _legacyAnimWarned = False
 Bool _speechTried = False
 Bool _speechGood = False
 Bool _dlgTried = False
@@ -82,6 +83,9 @@ Bool Function EnsureAnimationsLoaded()
 		_animGood = JsonUtil.IsGood(AnimationsFile)
 		If !_animGood
 			Debug.Trace("[DeviousPlaytime] Warning: Failed to load " + AnimationsFile + " -> " + JsonUtil.GetErrors(AnimationsFile))
+		ElseIf !_legacyAnimWarned && !JsonUtil.HasStringValue(AnimationsFile, "anim.verbal_tease.ff_mode")
+			_legacyAnimWarned = True
+			Debug.Trace("[DeviousPlaytime] Legacy animations.json: keeping custom queries. Missing actions use light reactions, absent alternatives are skipped.", 1)
 		EndIf
 	EndIf
 	Return _animGood

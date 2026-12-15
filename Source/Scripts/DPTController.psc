@@ -203,6 +203,7 @@ Event OnInit()
 	_schemaVersion = 8
 	_schedLastReal = Utility.GetCurrentRealTime()
 	RefreshExternalAPIs()
+	CheckMechanicsVersion()
 	GetConfig().ReloadAll()
 	GetDeviceMgr().EnsureArrays()
 	SyncGlobals()
@@ -226,6 +227,7 @@ Function OnGameReload()
 	_vibPendingTimeoutRem = 0.0
 
 	RefreshExternalAPIs()
+	CheckMechanicsVersion()
 	GetConfig().ReloadAll()
 	MigrateIfNeeded()
 	SyncGlobals()
@@ -236,6 +238,7 @@ Function OnGameReload()
 	GetDirector().ResetEphemeralCooldowns()
 	GetAnimAdapter().RegisterSliceHooks()
 	GetAnimAdapter().OnGameReloadReset()
+	GetDirector().RestoreReward()
 	RegisterVibrationEvents()
 	RegisterDeviceRemovalEvent()
 	GetDeviceMgr().ResetEphemeralUnlockTokens()
@@ -624,6 +627,14 @@ Event OnDDVibrateStop(String asEventName, String asStrArg, Float afNumArg, Form 
 	_vibOwned = False
 	GetMinigameMgr().OnModVibrationStopped()
 EndEvent
+
+Bool Function RewardVibrationBusy()
+	; A stop for a replaced pulse must not settle a queued reward.
+	If _vibPendingCount > _vibCancelPendingCount
+		Return True
+	EndIf
+	Return _vibOwned && Libs != None && Libs.IsVibrating(PlayerRef)
+EndFunction
 
 Function StopModVibrations()
 	If _vibPendingCount > _vibCancelPendingCount
@@ -1044,6 +1055,9 @@ Function ScheduleNextWakeup()
 		nextWait = _vibPendingTimeoutRem
 	EndIf
 
+	If HasOrgasmPermission && nextWait > 0.5
+		nextWait = 0.5
+	EndIf
 	Float speechNext = GetAnimAdapter().GetNextSpeechTimer()
 	If speechNext > 0.0 && speechNext < nextWait
 		nextWait = speechNext
@@ -1072,6 +1086,11 @@ Event OnUpdate()
 	; 0. Auto-clear lingering TalkingActivator subtitles once their display window expires
 	If GetAnimAdapter().NeedsSpeechClear()
 		GetAnimAdapter().ClearActiveSpeech()
+	EndIf
+
+	; A travel deadline can be hours away. Reuse its existing five-second wakeup.
+	If _actMinigameGame
+		GetMinigameMgr().CancelIfMeterUnavailable()
 	EndIf
 
 	; 0b. Retry deferred ActiveTrialQuest start if previous Stop() was still completing
@@ -1157,6 +1176,9 @@ Event OnUpdate()
 		GetDirector().TickDirector()
 	EndIf
 
+	If HasOrgasmPermission
+		GetDirector().TickReward()
+	EndIf
 	; Settle any time spent inside callbacks before picking next wakeup!
 	FlushElapsedTime()
 	_inSchedulerUpdate = False
@@ -1308,6 +1330,9 @@ Function StartTrialObjectiveInternal(Int aiObjId, Int aiProgress, Int aiTarget, 
 		RefreshExternalAPIs()
 	EndIf
 	If ActiveTrialQuest == None || aiObjToken != _trialObjToken
+		If aiObjToken == _trialObjToken
+			Debug.Notification("Devious Playtime: Trial quest unavailable. Check DeviousPlaytime.esp.")
+		EndIf
 		Return
 	EndIf
 	; Wait for any previous async Stop() to finish before Reset()+Start(), checking token after every wait!
@@ -1338,6 +1363,8 @@ Function StartTrialObjectiveInternal(Int aiObjId, Int aiProgress, Int aiTarget, 
 			If !_inSchedulerUpdate
 				ScheduleNextWakeup()
 			EndIf
+		Else
+			Debug.Notification("Devious Playtime: Previous trial quest is still closing. Objective unavailable.")
 		EndIf
 		Return
 	EndIf
@@ -1367,6 +1394,7 @@ Function StartTrialObjectiveInternal(Int aiObjId, Int aiProgress, Int aiTarget, 
 		Return
 	EndIf
 	If !ActiveTrialQuest.IsRunning()
+		Debug.Notification("Devious Playtime: Trial quest did not start. Check the quest journal.")
 		Return
 	EndIf
 	If TrialProgressGlobal != None
@@ -1543,6 +1571,7 @@ Bool Function IsPunishmentActive()
 EndFunction
 
 Function ClearAllRuntimeLocks()
+	GetDirector().CancelReward()
 	ClearSliceTimer()
 	StopModVibrations()
 	BSSNative.ClearExternalStimulation("dpt_surf")
@@ -1559,6 +1588,9 @@ EndFunction
 ; Fixes R08: single shared retryable OOC reset path (used by OOC Hotkey Menu & MCM)
 Function ResetStuckLocksAndAnimations()
 	SessionEpoch += 1
+	If GetDirector().GetPendingRitualKind() == 2
+		GetDirector().ClearAllPendingRituals()
+	EndIf
 	GetMinigameMgr().CancelAll(True)
 	ClearAllRuntimeLocks()
 	GetDeviceMgr().RestorePunishmentSwaps()
@@ -1648,9 +1680,36 @@ Function AdjustMood(Int aiDelta)
 	SyncGlobals()
 EndFunction
 
+Bool Function HasMechanicsRates()
+	; CommonLib packs major, minor, patch and build as 8/8/12/4 bits.
+	Return SKSE.GetPluginVersion("DeviousMechanics") >= 0x01010010
+EndFunction
+
+Function CheckMechanicsVersion()
+	If !HasMechanicsRates()
+		Debug.Notification("Devious Playtime requires Devious Mechanics 1.1.1 or later.")
+	EndIf
+EndFunction
+
 Float Function GetPlayerArousal()
-	If Game.GetModByName("OSLAroused.esp") != 255
-		Return OSLAroused_ModInterface.GetArousal(PlayerRef)
+	If HasMechanicsRates()
+		Return BSSNative.GetPlayerArousal()
 	EndIf
 	Return 50.0
+EndFunction
+
+Bool Function TrialMeterAvailable(Bool abNotify = False)
+	If !HasMechanicsRates()
+		If abNotify
+			Debug.Notification("Challenge unavailable. Update Devious Mechanics to 1.1.1 or later.")
+		EndIf
+		Return False
+	EndIf
+	If BSSNative.GetSetting("OrgasmEnabled") <= 0.0
+		If abNotify
+			Debug.Notification("Challenge unavailable. Enable the Orgasm System in Devious Mechanics.")
+		EndIf
+		Return False
+	EndIf
+	Return True
 EndFunction

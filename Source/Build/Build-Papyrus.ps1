@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Compiles all Devious Playtime Papyrus scripts (.psc -> .pex) with 0 errors and 0 warnings.
 
@@ -15,7 +15,8 @@
 param(
     [string]$ModsDir = $env:SKYRIM_MODS_DIR,
     [string]$CoreModDir = $env:DEVIOUS_MECHANICS_DIR,
-    [string]$GameDir = $env:SKYRIM_SE_DIR
+    [string]$GameDir = $env:SKYRIM_SE_DIR,
+    [string]$XP32Source = "$ModsDir\XP32 Maximum Skeleton Special Extended\scripts\source"
 )
 
 $mod = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -52,7 +53,7 @@ $imports = @(
     "$coreCache\BSA",
     "$ModsDir\OStim Standalone\Scripts\Source",
     "$ModsDir\ConsoleUtilSSE NG\Scripts\Source",
-    "$ModsDir\XP32 Maximum Skeleton Special Extended\scripts\source",
+    $XP32Source,
     "$ModsDir\SexLab Inflation Framework\Scripts\Source",
     "$coreCache\DDlegacy\Devious Devices [SE][AE][VR] 5.2. Beta 10 RC 1\90 Source Scripts\Scripts\Source"
 )

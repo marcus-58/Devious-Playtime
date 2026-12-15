@@ -373,12 +373,14 @@ Bool Function OpenMinigameProposalMenu()
 EndFunction
 
 ; --- Fixes #19: Shared Player Minigame Proposal Entry (Native Dialogue & Wheel enforce identical cooldown!) ---
-Bool Function StartProposedMinigame(Int aiIndex, Bool abEnforceCooldown = True)
+Bool Function CanStartProposedMinigame(Bool abEnforceCooldown, Bool abOwnBriefing)
 	DPTController c = Ctrl()
 	If c.GetDirector().RejectMinigameForPendingTamper()
+		Debug.Notification("Devious Playtime: Resolve the pending device check first.")
 		Return False
 	EndIf
-	If c.ContractDomRef == None || c.GetMinigameMgr().IsActive() || c.IsPunishmentActive() || c.GetDirector().IsAnyRitualOrContinuePending()
+	If c.ContractDomRef == None || c.GetMinigameMgr().IsActive() || c.IsPunishmentActive() || (!abOwnBriefing && c.GetDirector().IsAnyRitualOrContinuePending())
+		Debug.Notification("Devious Playtime: Another activity is pending or your Dom is unavailable.")
 		Return False
 	EndIf
 	If abEnforceCooldown
@@ -390,12 +392,25 @@ Bool Function StartProposedMinigame(Int aiIndex, Bool abEnforceCooldown = True)
 			Return False
 		EndIf
 	EndIf
+	Return True
+EndFunction
+
+Function RecordTrialCooldown()
+	DPTController c = Ctrl()
+	_activeCooldownRem = c.ActionCooldownSec as Float
+	c.NotifyStatusTimerActive()
+EndFunction
+
+Bool Function StartProposedMinigame(Int aiIndex, Bool abEnforceCooldown = True)
+	DPTController c = Ctrl()
+	If !CanStartProposedMinigame(abEnforceCooldown, False)
+		Return False
+	EndIf
 	; Player initiated via Native Dialogue -> pass abSkipStartSpeech=True when coming from dialogue; Wheel keeps speech
 	c.GetMinigameMgr().StartMinigameByIndex(aiIndex, abEnforceCooldown)
 	Bool started = c.GetMinigameMgr().IsActive()
 	If started && abEnforceCooldown
-		_activeCooldownRem = c.ActionCooldownSec as Float
-		c.NotifyStatusTimerActive()
+		RecordTrialCooldown()
 	EndIf
 	Return started
 EndFunction

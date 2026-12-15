@@ -1,12 +1,18 @@
 #include "PapyrusBindings.h"
 #include "DeviceScanner.h"
 #include "IniConfig.h"
+#include <spdlog/spdlog.h>
 
 namespace dpt
 {
     namespace
     {
         using Tag = RE::StaticFunctionTag;
+
+        void TraceInteraction(Tag*, int attempt, RE::BSFixedString message)
+        {
+            spdlog::info("[interaction {}] {}", attempt, message.c_str());
+        }
 
         bool PapyrusReloadIni(Tag*)
         {
@@ -119,6 +125,7 @@ namespace dpt
             return false;
         }
         constexpr auto kScript = "DPTNative"sv;
+        vm->RegisterFunction("TraceInteraction"sv, kScript, TraceInteraction);
         vm->RegisterFunction("ReloadIni"sv, kScript, PapyrusReloadIni);
         vm->RegisterFunction("GetIniStatus"sv, kScript, PapyrusGetIniStatus);
         vm->RegisterFunction("GetIniFloat"sv, kScript, PapyrusGetIniFloat);

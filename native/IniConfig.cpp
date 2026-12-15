@@ -146,6 +146,7 @@ bool ReloadIni()
     read("Presentation", "fHornyAnimDurationSec", 5.0f, 0.1f, 30.0f);
     read("Presentation", "fRitualSettlePauseSec", 1.6f, 0.0f, 30.0f);
     readBool("Presentation", "bUseDirectActorSpeech", true);
+    readBool("Presentation", "bTraceInteractions", false);
     read("Presentation", "fSpeechMinDisplaySec", 3.8f, 0.1f, 60.0f);
     read("Presentation", "fSpeechMaxDisplaySec", 9.0f, 0.1f, 60.0f);
 

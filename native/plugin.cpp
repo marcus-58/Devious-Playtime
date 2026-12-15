@@ -38,7 +38,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         spdlog::set_default_logger(std::move(logger));
     }
 
-    spdlog::info("DeviousPlaytime native scanner plugin v1.1.0 loading...");
+    spdlog::info("DeviousPlaytime native scanner plugin v" DPT_VERSION " loading...");
 
     dpt::ReloadIni();
 

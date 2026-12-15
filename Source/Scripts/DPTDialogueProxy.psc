@@ -268,7 +268,6 @@ EndFunction
 Function Fragment_RitualMGAccept(ObjectReference akSpeakerRef)
 	DPTController ctrl = GetOwningQuest() as DPTController
 	If ctrl != None
-		Utility.Wait(0.15)
 		ctrl.GetDirector().OnMinigameRitualChoice(True)
 	EndIf
 EndFunction
@@ -276,7 +275,6 @@ EndFunction
 Function Fragment_RitualMGDecline(ObjectReference akSpeakerRef)
 	DPTController ctrl = GetOwningQuest() as DPTController
 	If ctrl != None
-		Utility.Wait(0.15)
 		ctrl.GetDirector().OnMinigameRitualChoice(False)
 	EndIf
 EndFunction

@@ -1676,6 +1676,7 @@ def build() -> None:
             prev_r_info = fid_cur
         add_topic(dial_fid, dial_edid, dial_prompt, DLBR_MG_RITUAL, r_infos, priority=80.0)
 
+    # Claim the choice during the reply, before Goodbye closes the menu.
     for d_fid, edid, prompt, off_p, reply_p, off_s, reply_s, frag in (
         (
             DIAL_MG_ACCEPT_OBEDIENT,
@@ -1725,7 +1726,7 @@ def build() -> None:
                     ],
                     prev_form=0,
                     fragment_fn=frag,
-                    on_end=True,
+                    on_end=False,
                     goodbye=True,
                 ),
                 make_info(
@@ -1737,7 +1738,7 @@ def build() -> None:
                     ],
                     prev_form=fid_p,
                     fragment_fn=frag,
-                    on_end=True,
+                    on_end=False,
                     goodbye=True,
                 ),
             ],

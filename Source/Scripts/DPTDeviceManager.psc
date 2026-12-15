@@ -1227,6 +1227,10 @@ Bool Function EquipKeywordDevice(Keyword akSlotKw, String asExtraTags = "", Bool
 EndFunction
 
 Bool Function EquipKeywordDeviceInternal(Keyword akSlotKw, String asExtraTags, Bool abRequireEscapable, Bool abAllowChastity, Bool abAllowHeavy, Bool abAllowSensory, Int aiExpectedEpoch, Int aiExpectedTamperToken)
+	Return EquipKeywordOrFallback(akSlotKw, asExtraTags, abRequireEscapable, abAllowChastity, abAllowHeavy, abAllowSensory, aiExpectedEpoch, aiExpectedTamperToken, None)
+EndFunction
+
+Bool Function EquipKeywordOrFallback(Keyword akSlotKw, String asExtraTags, Bool abRequireEscapable, Bool abAllowChastity, Bool abAllowHeavy, Bool abAllowSensory, Int aiExpectedEpoch, Int aiExpectedTamperToken, Armor akFallback)
 	DPTController c = Ctrl()
 	zadLibs libs = c.Libs
 	Int myEpoch = aiExpectedEpoch
@@ -1254,19 +1258,31 @@ Bool Function EquipKeywordDeviceInternal(Keyword akSlotKw, String asExtraTags, B
 
 	Int source = 2 ; ModSpawned by default
 	Actor ownerDom = None
-	Armor dev = PullFromDomCache(c.ContractDomRef, akSlotKw, abRequireEscapable, effChastity, effHeavy, abAllowSensory)
-	If dev != None
-		source = 1 ; FromDom
-		ownerDom = c.ContractDomRef
-	Else
-		dev = PickDeviceWithPrefs(akSlotKw, asExtraTags, abRequireEscapable, effChastity, effHeavy, abAllowSensory)
-		If dev != None && PlayerRef.GetItemCount(dev) > 0
-			; DD LockDevice reuses player's existing inventory copy -> never destroy!
-			source = 0 ; PlayerOwned
+	Armor dev = akFallback
+	If dev == None
+		dev = PullFromDomCache(c.ContractDomRef, akSlotKw, abRequireEscapable, effChastity, effHeavy, abAllowSensory)
+		If dev != None
+			source = 1 ; FromDom
+			ownerDom = c.ContractDomRef
+		Else
+			dev = PickDeviceWithPrefs(akSlotKw, asExtraTags, abRequireEscapable, effChastity, effHeavy, abAllowSensory)
 		EndIf
+	ElseIf !IsCandidateCompliant(dev, effChastity, effHeavy, abAllowSensory, abRequireEscapable)
+		Return False
 	EndIf
 	If dev == None || c.SessionEpoch != myEpoch || !CanContinueTamperEquip(myEpoch, aiExpectedTamperToken)
 		Return False
+	EndIf
+	; Check the worn form, including suits selected through a secondary slot.
+	; The native picker and the Dom inventory both converge here before transfer.
+	If c.Strategy == 0 && (akSlotKw == libs.zad_DeviousSuit || akSlotKw == libs.zad_DeviousHarness || akSlotKw == libs.zad_DeviousCorset)
+		Armor wornForm = zadNativeFunctions.GetRenderDevice(dev)
+		If DeviceHasKW(dev, wornForm, libs.zad_DeviousSuit) && (!wornForm || !wornForm.HasKeyword(libs.zad_PermitVaginal))
+			Return False
+		EndIf
+	EndIf
+	If source == 2 && PlayerRef.GetItemCount(dev) > 0
+		source = 0 ; PlayerOwned
 	EndIf
 
 	; Fixes #02 & #11: Pre-reserve a ledger slot BEFORE inventory transfer / DD LockDevice!
@@ -1390,7 +1406,12 @@ Int Function EquipOpeningOutfitBlueprint(Int aiExpectedEpoch)
 	If c.SessionEpoch != aiExpectedEpoch
 		Return equipped
 	EndIf
-	If !PlayerRef.WornHasKeyword(libs.zad_DeviousPlugVaginal)
+	If strat == 0
+		If EquipTeaseToy(aiExpectedEpoch)
+			equipped += 1
+			addedToys = True
+		EndIf
+	ElseIf !PlayerRef.WornHasKeyword(libs.zad_DeviousPlugVaginal)
 		If EquipKeywordDevice(libs.zad_DeviousPlugVaginal, "soulgem", False, False, False, False, aiExpectedEpoch)
 			equipped += 1
 			addedToys = True
@@ -1708,34 +1729,58 @@ Bool Function EquipBestVibratingSlot(Keyword akSlotKw, Int aiExpectedEpoch)
 	ElseIf akSlotKw == libs.zad_DeviousPiercingsNipple
 		fb = libs.piercingNSoul
 	EndIf
-	If fb != None && !PlayerRef.WornHasKeyword(akSlotKw) && IsCandidateCompliant(fb, False, False, False, False)
-		Bool blocked = False
-		If (akSlotKw == libs.zad_DeviousPlugVaginal || akSlotKw == libs.zad_DeviousPiercingsVaginal) && IsChannelBlockedByBelt(False)
-			blocked = True
-		ElseIf akSlotKw == libs.zad_DeviousPlugAnal && IsChannelBlockedByBelt(True)
-			blocked = True
-		ElseIf akSlotKw == libs.zad_DeviousPiercingsNipple && IsBreastBlockedByBra()
-			blocked = True
-		EndIf
-		If !blocked
-			Int src = 2
-			If PlayerRef.GetItemCount(fb) > 0
-				src = 0
-			EndIf
-			If libs.LockDevice(PlayerRef, fb, False)
-				Utility.Wait(0.15)
-				If IsDeviceActuallyWorn(fb, akSlotKw)
-					RecordApplied(fb, src, None)
+	; The fixed fallback needs the same slot reservation and cancellation rollback.
+	If fb != None && c.SessionEpoch == aiExpectedEpoch
+		Return EquipKeywordOrFallback(akSlotKw, "", False, False, False, False, aiExpectedEpoch, -1, fb)
+	EndIf
+	Return False
+EndFunction
+
+; Tease & Flirt only. Rotate the first choice so no single slot is compulsory.
+; Extras can add variety, but never fill the vaginal slot just to add a toy.
+Bool Function EquipTeaseToy(Int aiExpectedEpoch, Bool abExtra = False)
+	DPTController c = Ctrl()
+	zadLibs libs = c.Libs
+	If !libs || !PlayerRef || c.Strategy != 0 || c.SessionEpoch != aiExpectedEpoch
+		Return False
+	EndIf
+	Bool needVibration = !HasVibratingDevice()
+	If !needVibration && !abExtra
+		Return False
+	EndIf
+	Keyword[] slots = new Keyword[3]
+	slots[0] = libs.zad_DeviousPlugAnal
+	slots[1] = libs.zad_DeviousPiercingsNipple
+	slots[2] = libs.zad_DeviousPiercingsVaginal
+	Int first = Utility.RandomInt(0, 2)
+	Int i = 0
+	While i < 3 && c.SessionEpoch == aiExpectedEpoch && c.Strategy == 0
+		Keyword kw = slots[(first + i) % 3]
+		If kw && !PlayerRef.WornHasKeyword(kw)
+			If needVibration
+				If EquipBestVibratingSlot(kw, aiExpectedEpoch)
+					Return True
+				EndIf
+			Else
+				String tag = ""
+				If kw == libs.zad_DeviousPlugAnal
+					tag = "soulgem"
+				EndIf
+				If EquipKeywordDevice(kw, tag, False, False, False, False, aiExpectedEpoch)
 					Return True
 				EndIf
 			EndIf
 		EndIf
+		i += 1
+	EndWhile
+	If needVibration && c.SessionEpoch == aiExpectedEpoch && c.Strategy == 0 && !HasVibratingDevice()
+		Return EquipBestVibratingSlot(libs.zad_DeviousPlugVaginal, aiExpectedEpoch)
 	EndIf
 	Return False
 EndFunction
 
 ; --- Strategy-Aware Hidden Vibrating Toy Prep (for Travel Loop opening & Public Show / Adventure Endurance!) ---
-; Tease & Flirt: 1-2 hidden toys (Vaginal Grand/Soulgem plug + 50% Anal plug)
+; Tease & Flirt: prefer a non-blocking toy and keep the optional anal roll
 ; Bound & Exposed: 3-4 hidden vibrating toys (Vaginal Plug -> Vaginal Piercing -> Anal Plug -> Nipple Piercings)
 ; Chastity & Discipline: 2-3 hidden vibrating toys BEFORE belt lock (Vaginal Plug -> Anal Plug -> Piercing)
 Int Function EnsureOutdoorVibratingToys(Int aiExpectedEpoch)
@@ -1748,18 +1793,8 @@ Int Function EnsureOutdoorVibratingToys(Int aiExpectedEpoch)
 	Int strat = c.Strategy
 
 	If strat == 0
-		; Tease & Flirt: light & stealthy (1-2 hidden plugs)
-		If !HasVibratingDevice()
-			If !PlayerRef.WornHasKeyword(libs.zad_DeviousPlugVaginal) && !IsChannelBlockedByBelt(False)
-				If EquipBestVibratingSlot(libs.zad_DeviousPlugVaginal, aiExpectedEpoch)
-					added += 1
-				EndIf
-			EndIf
-			If c.SessionEpoch == aiExpectedEpoch && !HasVibratingDevice() && !PlayerRef.WornHasKeyword(libs.zad_DeviousPlugAnal) && !IsChannelBlockedByBelt(True)
-				If EquipBestVibratingSlot(libs.zad_DeviousPlugAnal, aiExpectedEpoch)
-					added += 1
-				EndIf
-			EndIf
+		If EquipTeaseToy(aiExpectedEpoch)
+			added += 1
 		EndIf
 		If c.SessionEpoch == aiExpectedEpoch && !PlayerRef.WornHasKeyword(libs.zad_DeviousPlugAnal) && !IsChannelBlockedByBelt(True) && Utility.RandomInt(1, 100) <= 50
 			If Utility.RandomInt(0, 1) == 0
@@ -2239,6 +2274,9 @@ Bool Function EquipFromTier(Int aiTier, Int aiExpectedEpoch = -1)
 	EndIf
 
 	If aiTier == 0
+		If c.Strategy == 0
+			Return EquipTeaseToy(myEpoch, True)
+		EndIf
 		Int r = Utility.RandomInt(0, 3)
 		If r == 0 && !PlayerRef.WornHasKeyword(libs.zad_DeviousPlugVaginal)
 			Return EquipKeywordDevice(libs.zad_DeviousPlugVaginal, "soulgem", False, False, False, False, myEpoch)

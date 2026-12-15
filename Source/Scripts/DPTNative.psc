@@ -40,6 +40,7 @@ Bool Function IsScannerReady() Global
     Return IsAvailable()
 EndFunction
 
+Function TraceInteraction(Int aiAttempt, String asMessage) global native
 Bool Function ReloadIni() global native
 String Function GetIniStatus() global native
 Float Function GetIniFloat(String asSection, String asKey, Float afDefault) global native

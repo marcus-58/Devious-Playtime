@@ -1,5 +1,6 @@
 """Deep independent verifier for Devious Playtime (repo or MO2 mod directory)."""
 import configparser
+import ctypes
 import json
 import math
 import re
@@ -91,6 +92,19 @@ for name in sorted(EXPECTED_SCRIPTS):
     missing_in_pex = sorted(d for d in declared if d.lower() not in pex_exports[name])
     assert not missing_in_pex, f"Stale {name}.pex missing compiled Function/Event(s): {missing_in_pex}"
 
+# A player orgasm is an observation, not the end of the entire reward.
+director = sources["DPTDirector"]
+observed = director.split("Event OnCoreOrgasm(", 1)[1].split("EndEvent", 1)[0]
+settled = director.split("Function TickReward()", 1)[1].split("EndFunction", 1)[0]
+scene_end = sources["DPTAnimationAdapter"].split("Event OnOtherSceneEnd(", 1)[1].split("EndEvent", 1)[0]
+assert "_rewardSucceeded = True" in observed and "_roundOrgasms +=" not in observed
+assert "HasOrgasmPermission = False" not in observed + scene_end
+assert settled.count("_roundOrgasms += 1") == settled.count("TriggerContinueCheckInDialogue()") == 1
+assert "RewardVibrationBusy()" in settled and "RewardSceneActive()" in settled
+assert "If !_rewardSucceeded && !_rewardRetried" in settled and "zadNGOrgasmFaction" in settled
+assert "GetDirector().TickReward()" in sources["DPTController"]
+print("Reward: scheduler owns settlement, event and scene handlers preserve permission.")
+
 # Architectural invariants:
 # - ONLY DPTController may call RegisterForSingleUpdate / VibrateEffectAsync / StopVibrating
 # - ZERO Debug.MessageBox calls anywhere
@@ -176,15 +190,42 @@ for jf in ("strategies.json", "actions.json", "animations.json", "speech_events.
     obj = json.loads(p.read_text(encoding="utf-8"))
     assert set(obj.keys()) <= {"int", "float", "string", "stringList", "intList", "floatList"}, f"Invalid top bucket in {jf}"
 
-anim_str = json.loads((json_dir / "animations.json").read_text(encoding="utf-8"))["string"]
-for act in ("fondle_breast", "grope_genital", "finger_vaginal", "spank", "kiss_whisper", "serve_oral", "serve_hand", "reward"):
-    for pair in ("ff", "fm"):
-        req_k = f"anim.{act}.{pair}_req"
-        opt_k = f"anim.{act}.{pair}_opt"
-        assert req_k in anim_str and anim_str[req_k].strip(), f"Missing/empty required animation tag key: {req_k}"
-        assert opt_k in anim_str, f"Missing optional animation tag key: {opt_k}"
-        req_tokens = [t.strip().lower() for t in anim_str[req_k].split(",")]
-        assert "foreplay" not in req_tokens, f"Generic 'Foreplay' must NOT be in mandatory key {req_k}"
+def verify_animations(data, director):
+    strings, numbers = data["string"], data["int"]
+    body = director.split("Function RunRandomDirectTease()", 1)[1].split("EndFunction", 1)[0]
+    pool = re.findall(r'(?m)^\s*pool\[(\d+)\]\s*=\s*"(\w+)"', body)
+    actions = {name for _, name in pool}
+    assert len(actions) == len(pool) == int(re.search(r"new String\[(\d+)\]", body)[1])
+    assert [int(i) for i, _ in pool] == list(range(len(pool)))
+    assert f"Utility.RandomInt(0, {len(pool)-1})" in body
+    alternatives = {
+        "anim.kiss_whisper.ff_alt1": "Kissing,FF",
+        "anim.grope_genital.ff_alt1": "Fingering,FF",
+        "anim.finger_vaginal.ff_alt1": "Fingering,FF",
+    }
+    assert {k:v for k,v in strings.items() if "_alt" in k} == alternatives, alternatives
+    for act in sorted(actions | {"serve_hand", "serve_oral", "reward"}):
+        for pair in ("ff", "fm"):
+            prefix = f"anim.{act}.{pair}"
+            if act in {"tease_nipples", "verbal_tease"}:
+                key = prefix + "_mode"
+                assert strings.get(key) == "light" and prefix+"_req" not in strings, key
+                continue
+            req, opt = prefix+"_req", prefix+"_opt"
+            assert prefix+"_mode" not in strings, prefix
+            assert isinstance(strings.get(req), str) and strings[req].strip(), req
+            assert isinstance(strings.get(opt), str), opt
+            tokens = {t.strip().lower() for t in strings[req].split(",")}
+            assert not tokens.intersection({"", "foreplay"}), req
+            if act in actions:
+                assert tokens - {"ff", "fm", "mf", "lesbian", "straight", "sex"}, req
+                assert (pair == "ff") == ("lesbian" in tokens), req
+                key = f"anim.{act}.stages"
+                assert type(numbers.get(key)) is int and 1 <= numbers[key] <= 127, key
+    print(f"Animation queries: {len(actions)} random actions, both pairs, stage limits and light-only modes checked.")
+
+
+verify_animations(json.loads((json_dir / "animations.json").read_text(encoding="utf-8")), director)
 
 en_dlg = json.loads((json_dir / "dialogue_en.json").read_text(encoding="utf-8"))["stringList"]
 zh_dlg = json.loads((json_dir / "dialogue_zh.json").read_text(encoding="utf-8"))["stringList"]
@@ -205,7 +246,40 @@ print(f"JSON: all 6 JsonUtil files valid ({len(en_dlg)} dialogue keys, {len(dom_
 # 2b. Verify native scanner DLL & dual scanner JSON configs
 dll_path = MOD / "SKSE/Plugins/DeviousPlaytime.dll"
 assert dll_path.is_file() and dll_path.stat().st_size > 16384, f"Missing or invalid DLL: {dll_path}"
-assert dll_path.read_bytes()[:2] == b"MZ", f"Bad PE header in {dll_path}"
+dll = dll_path.read_bytes()
+assert dll[:2] == b"MZ" and b"DeviousPlaytime native scanner plugin v1.1.1 loading..." in dll
+if sys.platform=="win32":
+    class PluginInfo(ctypes.Structure):
+        _fields_=[("version",ctypes.c_uint32),("name",ctypes.c_char_p),("pluginVersion",ctypes.c_uint32)]
+    lib=ctypes.CDLL(str(dll_path.resolve()))
+    info=PluginInfo()
+    lib.SKSEPlugin_Query.argtypes=[ctypes.c_void_p,ctypes.POINTER(PluginInfo)]
+    lib.SKSEPlugin_Query.restype=ctypes.c_bool
+    assert lib.SKSEPlugin_Query(None,ctypes.byref(info)) and info.name == b"DeviousPlaytime"
+    metadata=(ctypes.c_uint32*195).in_dll(lib, "SKSEPlugin_Version")
+    assert lib.SKSEPlugin_Load and tuple(metadata[:2])==(1,0x01010010) and metadata[194]&1
+    assert info.pluginVersion == 0x01010010
+assert b"TraceInteraction" in dll and b"bTraceInteractions" in dll
+assert not re.search(rb"[A-Za-z]:\\[A-Za-z0-9 _.()-]+\\", dll), "Unexpected local source path"
+# Check the consumer and compiled symbols. Missing/old DLLs must never reach the three new calls.
+consumer = sources["DPTController"]
+games = sources["DPTMinigameManager"]
+pex_ctrl = (MOD / "Scripts/DPTController.pex").read_bytes()
+pex_games = (MOD / "Scripts/DPTMinigameManager.pex").read_bytes()
+assert 'SKSE.GetPluginVersion("DeviousMechanics") >= 0x01010010' in consumer
+assert b"OrgasmEnabled" in pex_ctrl and b"DeviousMechanics" in pex_ctrl
+for path in ("OSLAroused", "SexlabArousedNG", "slaArousal", "BSSOSLBridge","GetActorArousal"):
+    assert path.lower() not in consumer.lower() and path.lower().encode() not in pex_ctrl.lower()
+for name in ("GetPlayerArousal","GetResistReductionPerSecond","GetVibrationGainPerSecond"):
+    source, binary = (consumer,pex_ctrl) if name=="GetPlayerArousal" else (games,pex_games)
+    assert "BSSNative."+name+"(" in source and name.lower().encode() in binary.lower(), name
+surf = games.split("Function TickMinigame(",1)[1].split("ElseIf _activeGame == 2",1)[1].split("ElseIf _activeGame == 3",1)[0]
+for forbidden in ("GetVibratorMultiplier", "GetSensitivity", "GetResistEfficiency", "IncreaseBaseSpeed",
+                  "ResistBaseSpeed", "GetPlayerArousal", "0.004"):
+    assert forbidden not in surf, forbidden
+assert "While k <= 5" in surf and "gTarget - bestRate" in surf
+assert "CancelIfMeterUnavailable()" in games and "EndTrialObjective(0)" in games
+print("Mechanics 1.1.1: cached arousal, both forecast APIs and trial gating verified.")
 
 scan_dir = MOD / "SKSE/Plugins/DeviousPlaytime"
 excl_obj = json.loads((scan_dir / "device_exclusions.json").read_text(encoding="utf-8"))
@@ -263,9 +337,10 @@ ini_keys = {(section,key) for section in ini.sections() for key in ini[section]}
 ini_cpp = (REPO / "native/IniConfig.cpp").read_text(encoding="utf-8")
 numeric_defaults = re.findall(r'\bread\("([^"]+)", "([^"]+)", ([-.\df]+),', ini_cpp)
 bool_defaults = re.findall(r'\breadBool\("([^"]+)", "([^"]+)", (true|false)\);', ini_cpp)
-assert bool_defaults == [("Presentation", "bUseDirectActorSpeech", "true")]
+assert bool_defaults == [("Presentation", "bUseDirectActorSpeech", "true"),
+                         ("Presentation", "bTraceInteractions", "false")]
 known_keys = {(section, key) for section, key, _ in numeric_defaults + bool_defaults}
-assert len(ini_keys) == 74 and ini_keys == known_keys, ini_keys ^ known_keys
+assert len(ini_keys) == 75 and ini_keys == known_keys, ini_keys ^ known_keys
 for section,key,default in numeric_defaults:
     value = float(ini[section][key]) if key.startswith("f") else int(ini[section][key])
     assert math.isfinite(value) and value == float(default.rstrip("f")), key
@@ -273,13 +348,13 @@ for section,key,default in numeric_defaults:
 for section, key, default in bool_defaults:
     assert ini.getboolean(section, key) == (default == "true"), key
     assert re.search(rf'\bGetIniBool\("{section}",\s*"{key}",\s*{default}\)', script_text, re.I), key
-print("INI: all 74 keys across six sections match the native and script defaults.")
+print("INI: all 75 keys across six sections match the native and script defaults.")
 
 native_declarations = set(re.findall(r'\bFunction\s+(\w+)\([^\n]*\)\s+global native\b',sources["DPTNative"],re.I))
 native_bindings = (REPO / "native/PapyrusBindings.cpp").read_text(encoding="utf-8")
 registered = set(re.findall(r'RegisterFunction\("(\w+)"sv, kScript,',native_bindings))
-assert len(native_declarations) == 15 and native_declarations == registered, native_declarations ^ registered
-print("Papyrus native API: all 15 declarations registered.")
+assert len(native_declarations) == 16 and native_declarations == registered, native_declarations ^ registered
+print("Papyrus native API: all 16 declarations registered.")
 
 # 4. Deep independent ESP & SEQ binary verification (fixes #22: counts GRUPs + checks HEDR + 1:1 JSON NAM1!)
 def sanitize_ascii(text: str) -> str:
@@ -551,6 +626,7 @@ player_infos = [
 ]
 assert len(player_infos) == 113, f"Expected 113 player dialogue tree INFOs, found {len(player_infos)}"
 bound_frag_names = set()
+trial_fragments = {}
 tclt_link_count = 0
 for info_fid in sorted(player_infos):
     flist = by_fid[info_fid][2]
@@ -578,8 +654,8 @@ for info_fid in sorted(player_infos):
         fver, fflags = struct.unpack_from("<BB", ivmad, ipos); ipos += 2
         assert fver == 2
         # Critical Skyrim rule: non-Goodbye TCLT mutators MUST use Begin Fragment (1);
-        # Goodbye actions use End Fragment (2), EXCEPT Safeword (0x89B) which uses Begin Fragment (1) to halt immediately (#18)!
-        if info_fid == (mod_idx | 0x89B):
+        # Safeword and trial decisions must be claimed before Goodbye.
+        if info_fid == (mod_idx | 0x89B) or (mod_idx | 0xB28) <= info_fid <= (mod_idx | 0xB2D):
             expected_fflags = 1
         else:
             expected_fflags = 2 if is_goodbye else 1
@@ -594,6 +670,11 @@ for info_fid in sorted(player_infos):
         frag_name = ivmad[ipos : ipos + m_len].decode("ascii"); ipos += m_len
         assert ipos == len(ivmad)
         assert frag_name in proxy_fns, f"INFO 0x{info_fid:08X} binds missing fragment {frag_name}"
+        local_id = info_fid & 0xFFFFFF
+        if 0xB28 <= local_id <= 0xB2D:
+            assert is_goodbye and fflags == 1
+            assert frag_name == ("Fragment_RitualMGAccept" if local_id <= 0xB2B else "Fragment_RitualMGDecline")
+        trial_fragments[info_fid] = frag_name
         bound_frag_names.add(frag_name)
 
 assert bound_frag_names == proxy_fns, f"Unused/unbound proxy fragments: {proxy_fns ^ bound_frag_names}"
@@ -705,6 +786,12 @@ def verify_ritual_state(label, start_dial, globals_map, post_start_globals=None)
         assert selectable_next, f"Ritual {label}: non-Goodbye INFO 0x{info_fid:08X} has NO selectable successor INFO!"
         queue.extend(selectable_next)
     assert reached_goodbye, f"Ritual {label}: no Goodbye terminal reachable from 0x{start_dial:08X}!"
+    if label.startswith("Minigame"):
+        tone = active_globals[G_TONE]
+        expected = {mod_idx | (base + tone) for base in (0xB28, 0xB2A, 0xB2C)}
+        assert expected <= visited, f"{label} missing accept/decline replies: {expected - visited}"
+        if post_start_globals is not None:
+            assert trial_fragments[start_matches[0]] == f"Fragment_StartMG{active_globals[G_RSUB]}"
 
 
 G_CONTRACT = mod_idx | 0x80C
@@ -747,6 +834,15 @@ for sub in (0, 1, 2, 3, 4):
             post_start_globals={G_CONTRACT: 1, G_MODE: 0, G_MGACT: 1, G_CONT: 0, G_RKIND: 2, G_RSUB: sub, G_RRSN: 1, G_TONE: tone},
         )
         ritual_states_checked += 1
+
+for game in range(5):
+    start = sources["DPTDialogueProxy"].split(f"Function Fragment_StartMG{game}(",1)[1].split("EndFunction",1)[0]
+    assert f"PreparePlayerMinigameBriefing({game})" in start
+    assert f"StartTrialObjective({10*(game+1)}," in sources["DPTMinigameManager"]
+for choice, flag in (("Accept", "True"), ("Decline", "False")):
+    frag = sources["DPTDialogueProxy"].split(f"Function Fragment_RitualMG{choice}(",1)[1].split("EndFunction",1)[0]
+    assert "Utility.Wait" not in frag and f"OnMinigameRitualChoice({flag})" in frag
+print("Minigames: 5 entry IDs, both accept replies and decline reachable for 3 origins and 2 tones.")
 
 # 3. Orgasm Permission / Reward Ritual (Kind=3, Subtype 0..2, Reason=0, Tone 0..1)
 for sub in (0, 1, 2):

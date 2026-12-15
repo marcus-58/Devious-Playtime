@@ -216,11 +216,14 @@ Bool Function ExecuteDirectAction(String asActionId, Bool abAllowLayer2 = True, 
 
 	Int myEpoch = c.SessionEpoch
 	Bool hadSession = (c.SessionMode != 0)
+	DPTAnimationAdapter adapter = c.GetAnimAdapter()
+	Int attempt = adapter.BeginInteraction(asActionId)
 
 	If asActionId != "verbal_tease" && !ApproachForTouch(myEpoch)
 		If c.SessionEpoch != myEpoch || (hadSession && c.SessionMode == 0) || c.ContractDomRef == None
 			Return False
 		EndIf
+		adapter.TraceAttempt(attempt, "approach failed -> verbal_tease")
 		asActionId = "verbal_tease"
 	EndIf
 	If c.SessionEpoch != myEpoch || (hadSession && c.SessionMode == 0) || c.ContractDomRef == None
@@ -254,6 +257,7 @@ Bool Function ExecuteDirectAction(String asActionId, Bool abAllowLayer2 = True, 
 		EndIf
 	ElseIf asActionId == "finger_vaginal"
 		If c.GetDeviceMgr().IsChannelBlockedByBelt(False)
+			adapter.TraceAttempt(attempt, "device=belt -> DD vibration")
 			Return ExecuteDDAction("vibrate_high")
 		EndIf
 	ElseIf asActionId == "spank"
@@ -332,8 +336,14 @@ Bool Function ExecuteDirectAction(String asActionId, Bool abAllowLayer2 = True, 
 	EndIf
 
 	Bool playedLayer2 = False
-	If abAllowLayer2 && !blockedByChastity && asActionId != "verbal_tease"
-		playedLayer2 = c.GetAnimAdapter().TryPlayLayer2(asActionId, finalDelta, dlgEvent, actionNotice, myEpoch)
+	If asActionId == "verbal_tease"
+		adapter.TraceAttempt(attempt, "light: verbal only")
+	ElseIf blockedByChastity || (asActionId == "kiss_whisper" && c.IsPlayerOralBlocked())
+		adapter.TraceAttempt(attempt, "light: device blocks contact")
+	ElseIf !abAllowLayer2
+		adapter.TraceAttempt(attempt, "light: warmup")
+	Else
+		playedLayer2 = adapter.TryInteraction(asActionId, finalDelta, dlgEvent, actionNotice, myEpoch, attempt)
 		If c.SessionEpoch != myEpoch || (hadSession && c.SessionMode == 0)
 			Return False
 		EndIf

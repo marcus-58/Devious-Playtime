@@ -3,7 +3,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $CoreModDir) { $CoreModDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $locator = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs = & $locator -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -11,8 +10,8 @@ if (!$vs) { throw 'Missing Visual Studio x64 C++ toolset' }
 Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
 
-$library = Join-Path $CoreModDir 'external\CommonLibSSE-NG'
-$packages = Join-Path $CoreModDir 'build\vcpkg_installed'
+$library = Join-Path $CoreModDir 'external\CommonLibSSE-NG-alandtse'
+$packages = Join-Path $CoreModDir 'build\vcpkg_installed_alandtse'
 $prefix = Join-Path $packages 'x64-windows-static-md'
 if (!(Test-Path "$prefix\share\spdlog\spdlogConfig.cmake")) {
     & "$vs\VC\vcpkg\vcpkg.exe" install "--x-manifest-root=$library" "--x-install-root=$packages" --triplet=x64-windows-static-md --x-no-default-features
